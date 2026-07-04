@@ -1,5 +1,5 @@
-use std::{alloc::System, process::ExitCode};
-use clap::Parser;
+use std::process::ExitCode;
+use clap::{Parser,ArgAction};
 use client::{get_device_info, patch_snipaste};
 
 
@@ -7,7 +7,7 @@ use client::{get_device_info, patch_snipaste};
 #[command(version, about, long_about = None)]
 struct Args {
 
-    #[arg(short, long)]
+    #[arg(long = "no-patch", action = ArgAction::SetFalse, default_value_t = true)]
     patch: bool,
 }
 

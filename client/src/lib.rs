@@ -323,6 +323,8 @@ pub fn patch_snipaste() ->bool {
     let path = find_snipaste_path().unwrap_or_else(|e| {
         println!("{:?}", e);
         print!("Please input the snipaste path: ");
+        let _ = io::stdout().flush();
+
         let mut input = String::new();
         io::stdin()
             .read_line(&mut input)
