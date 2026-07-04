@@ -7,6 +7,11 @@ from cryptography.exceptions import InvalidSignature
 import os
 from device_id import *
 import argparse
+import psutil
+from pathlib import Path
+import hashlib
+import shutil
+import subprocess
 
 class Ed25519Helper:
     """Ed25519签名验证工具类，与CryptoPP兼容"""
@@ -477,12 +482,119 @@ def activation_client_machine(name:str, device_info:str):
 
     return
 
+
+def find_process_path(name:str):
+    for proc in psutil.process_iter(['pid', 'name', 'exe']):
+        try:
+            if proc.info["name"]  == name:
+                return proc.info['exe']
+        except Exception:
+            pass
+
+    return None
+
+def kill_snipaste():
+    for proc in psutil.process_iter(['pid', 'name']):
+        try:
+            if proc.info['name'] == 'Snipaste.exe':
+                proc.kill()
+                print(f"kill {proc.info['name']} pid={proc.info['pid']}")
+                return True
+        except Exception:
+            pass
+    return False
+
+def file_sha256(path:Path):
+    hasher = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8192), b""):
+            hasher.update(chunk)
+    
+    return hasher.digest()
+
+def format_hexstr(data:bytes) -> str:
+    return ''.join(f'{b:02x}' for b in data)
+
+def make_bak_file_path(path:Path)->Path:
+    return path.with_name(f'{path.stem}_bak{path.suffix}')
+
+def do_patch_snipaste(path:Path):
+    hash_str = format_hexstr(file_sha256(path))
+    if hash_str == '37e73e116f866615bbb8e1f3ddf731798167f51c00e6782e89dc1aaf9f9fd340':
+        print('The file has already been pacthed')
+        return True
+    elif hash_str == '29aac14eca91aa8fe3d44207212078599800509d3381123fd0def34d0b19b33a':
+        txt = input('Do you want to patch the file [Y/n]?').lower().strip()
+        if not txt or txt == 'y' :
+
+            print("killing snipaste")
+            kill_snipaste()
+
+            print("copy the bak file")
+            bak_path = make_bak_file_path(path)
+            shutil.copyfile(path, bak_path)
+
+            print("patching the file")
+            patch_bytes = bytes([0xB3, 0x01, 0x90])
+            patch_offset = 0x24ac80
+            with open(path, "r+b") as f:
+                f.seek(patch_offset)
+                f.write(patch_bytes)
+            
+            print("pacth successful");
+            new_hashstr = format_hexstr(file_sha256(path))
+            if new_hashstr != "37e73e116f866615bbb8e1f3ddf731798167f51c00e6782e89dc1aaf9f9fd340":
+                print(f'failed to patch the file: {path}')
+                return False
+        
+
+            print("restart snipaste")
+            subprocess.Popen(
+                [str(path)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return True
+        else:
+            print('cancelled')
+    else:
+        print(f'unsupported version path: {path}')
+        return False
+    
+
+def patch_snipase():
+    path  = find_process_path("Snipaste.exe")
+    if not path:
+        print('not found the snipatse path')
+        path = input('Please input the snipaste path: ').strip()
+        path = Path(path)
+        if not path.exists():
+            print(f"The file {path} doesn't exist.")
+            return False
+        
+    else:
+        path = Path(path)
+        
+    print(f"path: {path} hash: {format_hexstr(file_sha256(path))}")
+    if not do_patch_snipaste(path):
+        print('failed to patch the snipatse.')
+        return False
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description='This is a snipaste keygen')
     parser.add_argument('-d', '--device', default=None, help="The client device information")
     parser.add_argument('-n', '--name', default=None, help="The client device name")
+    parser.add_argument('--no-patch', default=False, help="Patch the snipatse file automatic")
 
     args = parser.parse_args()
+
+    if not args.no_patch:
+        if not patch_snipase():
+            print("Failed to patch the snipaste")
+            return
 
     if args.device and args.name:
         activation_client_machine(args.name, args.device)
